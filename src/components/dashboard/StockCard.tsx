@@ -1,7 +1,7 @@
 "use client";
 
-import { memo } from "react";
-import type { StockQuote, Market } from "@/types/stock";
+import { memo, useState, useCallback, useMemo } from "react";
+import type { StockQuote, Market, KLineBar } from "@/types/stock";
 import {
   formatPrice,
   formatChange,
@@ -10,8 +10,27 @@ import {
   getChangeColor,
   getChangeBg,
 } from "@/lib/utils";
-import { MiniChart } from "./MiniChart";
-import { TrendingUp, TrendingDown, X, Bell, BellRing } from "lucide-react";
+import { MiniKLine } from "./MiniKLine";
+import { TrendingUp, TrendingDown, X, Bell, BellRing, Pencil, Check } from "lucide-react";
+
+/** Generate fallback K-line from daily OHLC when sparkline is unavailable.
+ *  Creates 3 pseudo-bars from [open, mid-open, close-mid, current] to show a rough intraday shape. */
+function dailyToBars(quote: StockQuote): KLineBar[] {
+  const o = quote.open || quote.prevClose;
+  const h = quote.high || Math.max(o, quote.price);
+  const l = quote.low || Math.min(o, quote.price);
+  const c = quote.price;
+  if (!o || !c || o <= 0) return [];
+  const mid = (o + c) / 2;
+  const midH = Math.max(o, mid);
+  const midL = Math.min(o, mid);
+  const lastH = Math.max(mid, c);
+  const lastL = Math.min(mid, c);
+  return [
+    { open: o, high: Math.max(midH, h * 0.7 + o * 0.3), low: Math.min(midL, l * 0.7 + o * 0.3), close: mid },
+    { open: mid, high: Math.max(lastH, h * 0.7 + c * 0.3), low: Math.min(lastL, l * 0.7 + c * 0.3), close: c },
+  ];
+}
 
 interface StockCardProps {
   quote: StockQuote;
@@ -19,6 +38,7 @@ interface StockCardProps {
   alertTriggered?: boolean;
   onRemove?: (symbol: string) => void;
   onSetAlert?: (symbol: string) => void;
+  onRename?: (symbol: string, newName: string) => void;
   compact?: boolean;
 }
 
@@ -28,11 +48,41 @@ export const StockCard = memo(function StockCard({
   alertTriggered = false,
   onRemove,
   onSetAlert,
+  onRename,
   compact = false,
 }: StockCardProps) {
   const isUp = quote.change >= 0;
   const changeColor = getChangeColor(quote.change);
   const changeBg = getChangeBg(quote.change);
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState(quote.name);
+
+  const handleSaveName = useCallback(() => {
+    const trimmed = editName.trim();
+    if (trimmed && trimmed !== quote.name && onRename) {
+      onRename(quote.symbol, trimmed);
+    }
+    setEditing(false);
+  }, [editName, quote.name, quote.symbol, onRename]);
+
+  // Fallback K-line bars from daily OHLC when sparkline is empty
+  const fallbackBars = useMemo(() => {
+    if (quote.kline && quote.kline.length > 0) return undefined;
+    if (quote.sparkline && quote.sparkline.length >= 5) return undefined;
+    const bars = dailyToBars(quote);
+    return bars.length > 0 ? bars : undefined;
+  }, [quote]);
+
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (e.key === "Enter") handleSaveName();
+      if (e.key === "Escape") {
+        setEditName(quote.name);
+        setEditing(false);
+      }
+    },
+    [handleSaveName, quote.name],
+  );
 
   if (compact) {
     return (
@@ -66,7 +116,7 @@ export const StockCard = memo(function StockCard({
   return (
     <div
       className={cn(
-        "relative rounded-xl border p-4 transition-all duration-300 group",
+        "relative rounded-xl border p-3 sm:p-4 transition-all duration-300 group h-full",
         alertTriggered
           ? "border-red-500/70 bg-red-50/50 dark:bg-red-950/20 shadow-lg shadow-red-500/10 animate-card-pulse"
           : `border-gray-200 dark:border-gray-800 hover:border-gray-300 dark:hover:border-gray-700 ${changeBg}`
@@ -80,8 +130,31 @@ export const StockCard = memo(function StockCard({
         </div>
       )}
 
-      {/* Remove and Alert buttons */}
-      <div className="absolute top-2 right-2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+      {/* Action buttons */}
+      <div className="absolute top-2 right-2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity z-10">
+        {onRename && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              if (editing) {
+                handleSaveName();
+              } else {
+                setEditName(quote.name);
+                setEditing(true);
+              }
+            }}
+            className={cn(
+              "p-1 rounded transition-colors",
+              editing
+                ? "text-primary bg-primary/10 hover:bg-primary/20"
+                : "text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700",
+            )}
+            aria-label="编辑显示名称"
+            title="编辑显示名称"
+          >
+            {editing ? <Check className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
+          </button>
+        )}
         {onSetAlert && (
           <button
             onClick={(e) => {
@@ -106,7 +179,7 @@ export const StockCard = memo(function StockCard({
               e.stopPropagation();
               onRemove(quote.symbol);
             }}
-            className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-700"
+            className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
             aria-label={`Remove ${quote.name}`}
           >
             <X className="w-3.5 h-3.5 text-gray-400" />
@@ -115,23 +188,45 @@ export const StockCard = memo(function StockCard({
       </div>
 
       {/* Header */}
-      <div className="flex items-start justify-between mb-3">
+      <div className="flex items-start justify-between mb-2 sm:mb-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h3 className="font-semibold text-sm truncate">{quote.name}</h3>
+            {editing ? (
+              <input
+                type="text"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                onKeyDown={handleKeyDown}
+                onBlur={handleSaveName}
+                className="text-sm font-semibold bg-transparent border-b border-primary outline-none w-28 sm:w-32 px-0.5 py-0"
+                autoFocus
+                onClick={(e) => e.stopPropagation()}
+              />
+            ) : (
+              <h3 className="font-semibold text-sm truncate cursor-pointer hover:text-primary/80 transition-colors"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditName(quote.name);
+                  setEditing(true);
+                }}
+                title="点击编辑名称"
+              >
+                {quote.name}
+              </h3>
+            )}
             <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400 flex-shrink-0">
               {getMarketLabel(quote.market)}
             </span>
             {hasAlert && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400 flex-shrink-0">
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400 flex-shrink-0 hidden sm:inline">
                 已设报警
               </span>
             )}
           </div>
           <p className="text-[10px] text-gray-400 mt-0.5">{quote.symbol}</p>
         </div>
-        <div className="text-right flex-shrink-0">
-          <div className={cn("text-lg font-bold tabular-nums leading-tight", changeColor)}>
+        <div className="text-right flex-shrink-0 ml-2">
+          <div className={cn("text-base sm:text-lg font-bold tabular-nums leading-tight", changeColor)}>
             {formatPrice(quote.price, quote.market)}
           </div>
           <div className="flex items-center gap-1 justify-end mt-0.5">
@@ -143,21 +238,21 @@ export const StockCard = memo(function StockCard({
             <span className={cn("text-xs font-semibold tabular-nums", changeColor)}>
               {formatChange(quote.change, quote.market)}
             </span>
-            <span className={cn("text-xs font-semibold tabular-nums", changeColor)}>
+            <span className={cn("text-xs font-semibold tabular-nums hidden sm:inline", changeColor)}>
               ({formatChangePercent(quote.changePercent)})
             </span>
           </div>
         </div>
       </div>
 
-      {/* Chart */}
-      <div className="mb-3">
-        <MiniChart
+      {/* K-line Chart */}
+      <div className="mb-2 sm:mb-3">
+        <MiniKLine
           data={quote.sparkline}
-          width={compact ? 200 : 260}
-          height={48}
+          bars={quote.kline ?? fallbackBars}
+          width={260}
+          height={56}
           className="w-full"
-          showAlertMarker={alertTriggered}
         />
       </div>
 

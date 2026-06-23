@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { Button } from "@/components/ui";
 import {
   Plus,
@@ -10,9 +9,8 @@ import {
   Moon,
   Bell,
   BellOff,
-  Settings,
   Monitor,
-  ArrowUpDown,
+  List,
 } from "lucide-react";
 
 interface HeaderProps {
@@ -26,6 +24,9 @@ interface HeaderProps {
   onShowAlertList: () => void;
   onToggleMiniWindow: () => void;
   miniWindowActive: boolean;
+  onToggleWatchlistPanel: () => void;
+  watchlistPanelOpen: boolean;
+  watchlistCount: number;
 }
 
 export function Header({
@@ -39,6 +40,9 @@ export function Header({
   onShowAlertList,
   onToggleMiniWindow,
   miniWindowActive,
+  onToggleWatchlistPanel,
+  watchlistPanelOpen,
+  watchlistCount,
 }: HeaderProps) {
   return (
     <header className="sticky top-0 z-40 bg-white/80 dark:bg-gray-950/80 backdrop-blur-xl border-b border-gray-200/60 dark:border-gray-800/60">
@@ -61,6 +65,23 @@ export function Header({
 
         {/* Right */}
         <div className="flex items-center gap-1">
+          {/* Watchlist panel toggle */}
+          <button
+            onClick={onToggleWatchlistPanel}
+            className={cn(
+              "relative p-2 rounded-lg transition-colors hover:bg-gray-100 dark:hover:bg-gray-800",
+              watchlistPanelOpen && "text-primary bg-primary/10"
+            )}
+            title={`自选股列表 (${watchlistCount})`}
+          >
+            <List className="w-4 h-4" />
+            {watchlistCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] flex items-center justify-center rounded-full bg-blue-500 text-white text-[9px] font-bold px-1">
+                {watchlistCount}
+              </span>
+            )}
+          </button>
+
           {/* Alert button */}
           <button
             onClick={onShowAlertList}

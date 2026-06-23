@@ -1,3 +1,10 @@
+export interface KLineBar {
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
 export interface StockQuote {
   symbol: string;
   name: string;
@@ -11,8 +18,12 @@ export interface StockQuote {
   prevClose: number;
   volume: number;
   timestamp: number;
+  /** Trading date/time string from data source (e.g. "2026-06-22 16:00:01") */
+  time?: string;
   // Sparkline data points
   sparkline: number[];
+  // KLine bars — computed from sparkline on display
+  kline?: KLineBar[];
 }
 
 export type Market = "CN" | "HK" | "US";
