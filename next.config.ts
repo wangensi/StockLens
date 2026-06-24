@@ -5,10 +5,8 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
-  // For GitHub Pages, set basePath if needed.
-  // If deploying to a custom domain or user page (username.github.io), keep it empty.
-  // If deploying to a project page (username.github.io/repo-name), set basePath: '/repo-name'
-  // basePath: '',
+  // GitHub Pages project site: wangensi.github.io/StockLens/
+  basePath: '/StockLens',
 };
 
 export default nextConfig;
