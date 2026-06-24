@@ -12,6 +12,8 @@ interface MiniKLineProps {
   width?: number;
   height?: number;
   className?: string;
+  /** Rendering mode: "auto"=bars→candles,data→line; "line"=always line+area; "candle"=always candles */
+  mode?: "auto" | "line" | "candle";
 }
 
 /** Generate pseudo K-line bars from close price series */
@@ -47,6 +49,7 @@ export function MiniKLine({
   width = 260,
   height = 56,
   className = "",
+  mode = "auto",
 }: MiniKLineProps) {
   const klines = useMemo(() => {
     if (bars && bars.length > 0) return bars;
@@ -55,8 +58,8 @@ export function MiniKLine({
   }, [bars, data, width]);
 
   const isEmpty = klines.length === 0;
-  // Show candlesticks only when we have original OHLC bars; use line+area for pseudo/sparkline
-  const hasOriginalBars = !!(bars && bars.length > 0);
+  // Show line+area only when explicitly requested, or in auto mode when no original bars
+  const useLineMode = mode === "line" || (mode === "auto" && !bars);
 
   if (isEmpty) {
     return (
@@ -128,7 +131,7 @@ export function MiniKLine({
         viewBox={`0 0 ${width} ${height}`}
         className="overflow-visible"
       >
-        {hasOriginalBars ? (
+        {!useLineMode ? (
           /* ── Candlestick mode (original OHLC bars) ── */
           <>
             {/* Subtle close-line + area for quick trend reading behind bars */}

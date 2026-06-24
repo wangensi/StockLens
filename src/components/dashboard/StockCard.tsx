@@ -252,6 +252,7 @@ export const StockCard = memo(function StockCard({
           bars={quote.kline ?? fallbackBars}
           width={260}
           height={56}
+          mode="line"
           className="w-full"
         />
       </div>

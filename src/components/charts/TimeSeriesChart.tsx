@@ -223,10 +223,12 @@ export function TimeSeriesChart({
   const volH = tab === "minute" ? Math.max(chartH * 0.18, 24) : (tab === "daily" ? Math.max(chartH * 0.15, 20) : 0);
 
   const mainH = tab === "5day" ? chartH : chartH - volH;
+  // 5-day chart needs extra bottom padding for date labels (otherwise clipped outside viewBox)
+  const padBottom = tab === "5day" ? 20 : PAD.bottom;
   const cx = PAD.left;
   const cy = PAD.top;
   const cw = chartW - PAD.left - PAD.right;
-  const ch = mainH - PAD.top - PAD.bottom;
+  const ch = mainH - PAD.top - padBottom;
 
   // ---- Empty / Loading state ----------------------------------------
 
@@ -564,25 +566,27 @@ function LineChart5Day({
   }
 
   // Date axis — store index directly to avoid indexOf reference mismatch
-  const dateLabels: { idx: number; label: string }[] = [];
-  if (bars.length > 0) {
-    dateLabels.push({ idx: 0, label: bars[0].date.slice(5) });
-    const mid = Math.floor((bars.length - 1) / 2);
-    if (mid > 0 && mid < bars.length - 1) {
-      dateLabels.push({ idx: mid, label: bars[mid].date.slice(5) });
+  const dateLabels: { idx: number; label: string }[] = (() => {
+    const raw: { idx: number; label: string }[] = [];
+    if (bars.length > 0) {
+      raw.push({ idx: 0, label: bars[0].date.slice(5) });
+      const mid = Math.floor((bars.length - 1) / 2);
+      if (mid > 0 && mid < bars.length - 1) {
+        raw.push({ idx: mid, label: bars[mid].date.slice(5) });
+      }
+      const last = bars.length - 1;
+      if (last > 0) {
+        raw.push({ idx: last, label: bars[last].date.slice(5) });
+      }
     }
-    const last = bars.length - 1;
-    if (last > 0) {
-      dateLabels.push({ idx: last, label: bars[last].date.slice(5) });
-    }
-    // Deduplicate by label
+    // Deduplicate by label (filter returns new array — assign!)
     const seen = new Set<string>();
-    dateLabels.filter((l) => {
+    return raw.filter((l) => {
       if (seen.has(l.label)) return false;
       seen.add(l.label);
       return true;
     });
-  }
+  })();
 
   return (
     <>
