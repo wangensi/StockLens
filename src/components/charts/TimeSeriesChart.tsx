@@ -391,13 +391,13 @@ function MinuteChart({
     { t: "15:00", i: bars.length - 1 },
   ].filter((l) => l.i >= 0 && l.i < bars.length);
 
-  // Price scale labels (5 levels)
+  // Price scale labels (5 levels), positioned using same scaleY as the line
+  // Previous bug: labels used linear frac (0→1) which doesn't match scaleY's ±4% range
   const pctLabels = [];
   for (let i = 0; i <= 4; i++) {
-    const frac = i / 4;
-    const pct = (frac - 0.5) * 4;
+    const pct = -2 + i; // -2%, -1%, 0%, +1%, +2%
     const priceVal = prevClose * (1 + pct / 100);
-    pctLabels.push({ y: cy + ch - frac * ch, price: priceVal, pct });
+    pctLabels.push({ y: scaleY(priceVal), price: priceVal, pct });
   }
 
   // Volume data
