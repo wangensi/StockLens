@@ -27,7 +27,7 @@ export default function DashboardPage() {
   // Theme
   const [isDark, setIsDark] = useState(() => {
     if (typeof window === "undefined") return true;
-    const stored = localStorage.getItem("stock-monitor-theme");
+    const stored = localStorage.getItem("stocklens-theme");
     if (stored) return stored === "dark";
     return window.matchMedia("(prefers-color-scheme: dark)").matches;
   });
@@ -36,7 +36,7 @@ export default function DashboardPage() {
     const root = document.documentElement;
     if (isDark) root.classList.add("dark");
     else root.classList.remove("dark");
-    localStorage.setItem("stock-monitor-theme", isDark ? "dark" : "light");
+    localStorage.setItem("stocklens-theme", isDark ? "dark" : "light");
   }, [isDark]);
 
   // Fullscreen
