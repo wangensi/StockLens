@@ -563,8 +563,26 @@ function LineChart5Day({
     pctLabels.push({ y: scaleY(priceVal), price: priceVal, pct });
   }
 
-  // Date axis
-  const dateLabels = bars.filter((_, i) => i === 0 || i === bars.length - 1 || i === Math.floor((bars.length - 1) / 2));
+  // Date axis — store index directly to avoid indexOf reference mismatch
+  const dateLabels: { idx: number; label: string }[] = [];
+  if (bars.length > 0) {
+    dateLabels.push({ idx: 0, label: bars[0].date.slice(5) });
+    const mid = Math.floor((bars.length - 1) / 2);
+    if (mid > 0 && mid < bars.length - 1) {
+      dateLabels.push({ idx: mid, label: bars[mid].date.slice(5) });
+    }
+    const last = bars.length - 1;
+    if (last > 0) {
+      dateLabels.push({ idx: last, label: bars[last].date.slice(5) });
+    }
+    // Deduplicate by label
+    const seen = new Set<string>();
+    dateLabels.filter((l) => {
+      if (seen.has(l.label)) return false;
+      seen.add(l.label);
+      return true;
+    });
+  }
 
   return (
     <>
@@ -573,7 +591,7 @@ function LineChart5Day({
       {/* PrevClose line */}
       {(() => {
         const pcY = scaleY(prevClose);
-        if (pcY > cy && pcY < cy + ch) {
+        if (pcY >= cy && pcY <= cy + ch) {
           return (
             <line
               x1={cx} y1={pcY} x2={cx + cw} y2={pcY}
@@ -590,10 +608,16 @@ function LineChart5Day({
       {/* Line */}
       <path d={pathD} fill="none" stroke={lineColor} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
 
-      {/* Dots at each data point */}
-      {bars.map((b, i) => (
-        <circle key={i} cx={scaleX(i)} cy={scaleY(b.close)} r={2.5} fill={lineColor} />
-      ))}
+      {/* Dots at data points (only draw ~5 evenly spaced to avoid clutter) */}
+      {bars.length > 0 && (() => {
+        const step = Math.max(1, Math.floor(bars.length / 4));
+        const dots: number[] = [];
+        for (let i = 0; i < bars.length; i += step) dots.push(i);
+        if (!dots.includes(bars.length - 1)) dots.push(bars.length - 1);
+        return dots.map((i) => (
+          <circle key={i} cx={scaleX(i)} cy={scaleY(bars[i].close)} r={2.5} fill={lineColor} />
+        ));
+      })()}
 
       {/* Right labels */}
       {pctLabels.map((l, i) => (
@@ -614,17 +638,20 @@ function LineChart5Day({
         </g>
       ))}
 
-      {/* Date axis */}
-      {dateLabels.map((b, i) => {
-        const idx = bars.indexOf(b);
-        const x = scaleX(idx);
-        const date = b.date.slice(5); // "06-23"
-        return (
-          <text key={i} x={x} y={cy + ch + 12} textAnchor="middle" fill={CHART_COLORS.ok} fontSize={8} fontFamily="system-ui">
-            {date}
-          </text>
-        );
-      })}
+      {/* Date axis — uses direct idx from dateLabels */}
+      {dateLabels.map((l) => (
+        <text
+          key={l.idx}
+          x={scaleX(l.idx)}
+          y={cy + ch + 12}
+          textAnchor="middle"
+          fill={CHART_COLORS.ok}
+          fontSize={8}
+          fontFamily="system-ui"
+        >
+          {l.label}
+        </text>
+      ))}
     </>
   );
 }

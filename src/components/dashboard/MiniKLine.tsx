@@ -55,6 +55,8 @@ export function MiniKLine({
   }, [bars, data, width]);
 
   const isEmpty = klines.length === 0;
+  // Show candlesticks only when we have original OHLC bars; use line+area for pseudo/sparkline
+  const hasOriginalBars = !!(bars && bars.length > 0);
 
   if (isEmpty) {
     return (
@@ -117,8 +119,6 @@ export function MiniKLine({
   // Up color (red in CN convention) and down color (green)
   const upColor = "var(--k-up, #ef4444)";
   const downColor = "var(--k-down, #22c55e)";
-  const upColorArea = "var(--k-up-area, rgba(239,68,68,0.15))";
-  const downColorArea = "var(--k-down-area, rgba(34,197,94,0.15))";
 
   return (
     <div className={className} style={{ width, height }}>
@@ -128,19 +128,19 @@ export function MiniKLine({
         viewBox={`0 0 ${width} ${height}`}
         className="overflow-visible"
       >
-        {/* Background area fill for overall sentiment */}
-        {klines.length > 1 && (
+        {hasOriginalBars ? (
+          /* ── Candlestick mode (original OHLC bars) ── */
           <>
+            {/* Subtle close-line + area for quick trend reading behind bars */}
             <defs>
               <linearGradient
                 id={`kline-grad-${klines[0].open}`}
                 x1="0" y1="0" x2="0" y2="1"
               >
-                <stop offset="0%" stopColor={isUp ? upColor : downColor} stopOpacity={0.12} />
-                <stop offset="100%" stopColor={isUp ? upColor : downColor} stopOpacity={0.02} />
+                <stop offset="0%" stopColor={isUp ? upColor : downColor} stopOpacity={0.08} />
+                <stop offset="100%" stopColor={isUp ? upColor : downColor} stopOpacity={0.01} />
               </linearGradient>
             </defs>
-            {/* Area under the close line */}
             <path
               d={(() => {
                 let d = "";
@@ -149,15 +149,69 @@ export function MiniKLine({
                   const cy = scaleY(klines[i].close);
                   d += i === 0 ? `M ${cx} ${cy}` : ` L ${cx} ${cy}`;
                 }
-                const lastX =
-                  startX + (klines.length - 1) * (barWidth + barGap) + barWidth / 2;
+                const lastX = startX + (klines.length - 1) * (barWidth + barGap) + barWidth / 2;
                 const firstX = startX + barWidth / 2;
                 d += ` L ${lastX} ${chartH + padding} L ${firstX} ${chartH + padding} Z`;
                 return d;
               })()}
               fill={`url(#kline-grad-${klines[0].open})`}
             />
-            {/* Close line */}
+            {/* Candlestick bars */}
+            {klines.map((k, i) => {
+              const cx = startX + i * (barWidth + barGap) + barWidth / 2;
+              const yOpen = scaleY(k.open);
+              const yClose = scaleY(k.close);
+              const yHigh = scaleY(k.high);
+              const yLow = scaleY(k.low);
+              const bullish = k.close >= k.open;
+              const color = bullish ? upColor : downColor;
+              const bodyTop = Math.min(yOpen, yClose);
+              const bodyH = Math.max(Math.abs(yClose - yOpen), 1);
+
+              return (
+                <g key={i}>
+                  <line x1={cx} y1={yHigh} x2={cx} y2={yLow} stroke={color} strokeWidth={0.8} strokeOpacity={0.6} />
+                  <rect
+                    x={cx - barWidth / 2}
+                    y={bodyTop}
+                    width={barWidth}
+                    height={bodyH}
+                    fill={bullish ? color : "none"}
+                    stroke={color}
+                    strokeWidth={0.8}
+                    rx={0.3}
+                  />
+                </g>
+              );
+            })}
+          </>
+        ) : (
+          /* ── Line + area mode (sparkline / pseudo-bars) ── */
+          <>
+            <defs>
+              <linearGradient
+                id={`kline-grad-${klines[0].open}`}
+                x1="0" y1="0" x2="0" y2="1"
+              >
+                <stop offset="0%" stopColor={isUp ? upColor : downColor} stopOpacity={0.18} />
+                <stop offset="100%" stopColor={isUp ? upColor : downColor} stopOpacity={0.02} />
+              </linearGradient>
+            </defs>
+            <path
+              d={(() => {
+                let d = "";
+                for (let i = 0; i < klines.length; i++) {
+                  const cx = startX + i * (barWidth + barGap) + barWidth / 2;
+                  const cy = scaleY(klines[i].close);
+                  d += i === 0 ? `M ${cx} ${cy}` : ` L ${cx} ${cy}`;
+                }
+                const lastX = startX + (klines.length - 1) * (barWidth + barGap) + barWidth / 2;
+                const firstX = startX + barWidth / 2;
+                d += ` L ${lastX} ${chartH + padding} L ${firstX} ${chartH + padding} Z`;
+                return d;
+              })()}
+              fill={`url(#kline-grad-${klines[0].open})`}
+            />
             <path
               d={(() => {
                 let d = "";
@@ -171,50 +225,14 @@ export function MiniKLine({
               fill="none"
               stroke={isUp ? upColor : downColor}
               strokeWidth={1.2}
-              strokeOpacity={0.6}
+              strokeOpacity={0.7}
+              strokeLinejoin="round"
+              strokeLinecap="round"
             />
           </>
         )}
 
-        {/* Candlestick bars */}
-        {klines.map((k, i) => {
-          const cx = startX + i * (barWidth + barGap) + barWidth / 2;
-          const yOpen = scaleY(k.open);
-          const yClose = scaleY(k.close);
-          const yHigh = scaleY(k.high);
-          const yLow = scaleY(k.low);
-          const bullish = k.close >= k.open;
-          const color = bullish ? upColor : downColor;
-          const bodyTop = Math.min(yOpen, yClose);
-          const bodyH = Math.max(Math.abs(yClose - yOpen), 1);
-
-          return (
-            <g key={i}>
-              {/* Wick (high-low line) */}
-              <line
-                x1={cx}
-                y1={yHigh}
-                x2={cx}
-                y2={yLow}
-                stroke={color}
-                strokeWidth={0.8}
-                strokeOpacity={0.7}
-              />
-              {/* Body (open-close) */}
-              <rect
-                x={cx - barWidth / 2}
-                y={bodyTop}
-                width={barWidth}
-                height={bodyH}
-                fill={bullish ? color : color}
-                fillOpacity={bullish ? 0.85 : 0.7}
-                rx={0.5}
-              />
-            </g>
-          );
-        })}
-
-        {/* Last price dot */}
+        {/* Last price dot (always show) */}
         {klines.length > 0 && (() => {
           const last = klines[klines.length - 1];
           const cx = startX + (klines.length - 1) * (barWidth + barGap) + barWidth / 2;
@@ -226,7 +244,7 @@ export function MiniKLine({
               r={2.5}
               fill={last.close >= last.open ? upColor : downColor}
               stroke="white"
-              strokeWidth={0.8}
+              strokeWidth={1}
             />
           );
         })()}
