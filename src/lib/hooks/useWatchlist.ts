@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { StockInfo, StockQuote } from "@/types/stock";
@@ -35,6 +35,9 @@ export function useWatchlist() {
   // Track whether detection is done
   const [detectDone, setDetectDone] = useState(false);
 
+  // Debounce ref for watchlist changes to avoid rapid API calls
+  const fetchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const watchlistRef = useRef(watchlist);
   watchlistRef.current = watchlist;
@@ -49,14 +52,14 @@ export function useWatchlist() {
     setStorageItem(PINNED_KEY, pinnedSymbols);
   }, [pinnedSymbols]);
 
-  // ---- 数据源探测 --------------------------------------------------
+  // ---- 鏁版嵁婧愭帰娴?--------------------------------------------------
 
   useEffect(() => {
     let cancelled = false;
 
     async function doDetect() {
       setDetecting(true);
-      console.log("[Monitor] 开始探测数据源...");
+      console.log("[Monitor] 寮€濮嬫帰娴嬫暟鎹簮...");
 
       try {
         const best = await detectBestSource();
@@ -66,7 +69,7 @@ export function useWatchlist() {
         setActiveSources(sources);
 
         if (best === "none" as DataSource) {
-          // 所有源失败 — 获取诊断
+          // 鎵€鏈夋簮澶辫触 鈥?鑾峰彇璇婃柇
           try {
             const diag = await getDiagnostic();
             if (!cancelled && diag) {
@@ -74,17 +77,17 @@ export function useWatchlist() {
                 .map(([k, v]) => `${k}: ${v}`)
                 .join(" | ");
               setDiagMessage(msg);
-              setError("所有数据源连接失败，请检查网络或代理设置");
+              setError("鎵€鏈夋暟鎹簮杩炴帴澶辫触锛岃妫€鏌ョ綉缁滄垨浠ｇ悊璁剧疆");
             }
           } catch { /* ignore */ }
         } else {
           setError(null);
           setDiagMessage(null);
-          console.log("[Monitor] 最佳数据源:", best, "可用:", sources);
+          console.log("[Monitor] 鏈€浣虫暟鎹簮:", best, "鍙敤:", sources);
         }
       } catch (err) {
         if (!cancelled) {
-          setError(`探测异常: ${(err as Error)?.message ?? "未知"}`);
+          setError(`鎺㈡祴寮傚父: ${(err as Error)?.message ?? "鏈煡"}`);
         }
       } finally {
         if (!cancelled) {
@@ -98,7 +101,7 @@ export function useWatchlist() {
     return () => { cancelled = true; };
   }, []);
 
-  // ---- 拉取行情 ----------------------------------------------------
+  // ---- 鎷夊彇琛屾儏 ----------------------------------------------------
 
   const fetchQuotes = useCallback(async () => {
     const wl = watchlistRef.current;
@@ -119,7 +122,7 @@ export function useWatchlist() {
       // Critical for US stocks where no free API provides full daily K-line.
       for (const [sym, q] of result) {
         // Extract trading date from the quote's time string
-        // Tencent format: "2026-06-22 16:00:01" → "2026-06-22"
+        // Tencent format: "2026-06-22 16:00:01" 鈫?"2026-06-22"
         const dateMatch = q.time?.match(/^(\d{4}-\d{2}-\d{2})/);
         const date = dateMatch ? dateMatch[1] : "";
         if (date && q.price > 0) {
@@ -135,7 +138,7 @@ export function useWatchlist() {
         }
       }
 
-      // Inline sparkline fill — ensure every quote has at least minimal data
+      // Inline sparkline fill 鈥?ensure every quote has at least minimal data
       // so MiniKLine always has something to render even when API fails
       for (const [sym, q] of result) {
         if ((q.sparkline?.length ?? 0) < 2 && q.open > 0 && q.price > 0) {
@@ -143,7 +146,7 @@ export function useWatchlist() {
           const c = q.price;
           const diff = Math.abs(c - o);
           if (diff > 0) {
-            // One intermediate step for shape: open → mid → close
+            // One intermediate step for shape: open 鈫?mid 鈫?close
             q.sparkline = [o, (o + c) / 2, c];
           } else {
             q.sparkline = [o, c];
@@ -152,7 +155,7 @@ export function useWatchlist() {
       }
       setQuotesMap(result);
 
-      // Fetch sparklines async — create new Map to trigger React re-render
+      // Fetch sparklines async 鈥?create new Map to trigger React re-render
       const needSpark = symbols.filter(
         (s) => (result.get(s)?.sparkline?.length ?? 0) < 5,
       );
@@ -178,45 +181,58 @@ export function useWatchlist() {
       setActiveSources(sources);
 
       if (result.size === 0 && wl.length > 0) {
-        setError("获取数据失败 — 请检查 F12 控制台日志，确认数据源是否正常");
+        setError("鑾峰彇鏁版嵁澶辫触 鈥?璇锋鏌?F12 鎺у埗鍙版棩蹇楋紝纭鏁版嵁婧愭槸鍚︽甯?);
       } else {
         setError(null);
       }
     } catch (err) {
-      const msg = (err as Error)?.message ?? "获取行情失败";
+      const msg = (err as Error)?.message ?? "鑾峰彇琛屾儏澶辫触";
       setError(msg);
-      console.error("[Monitor] 获取行情失败:", err);
+      console.error("[Monitor] 鑾峰彇琛屾儏澶辫触:", err);
     } finally {
       setLoading(false);
     }
-  }, []); // 不依赖 watchlist，通过 ref 访问
+  }, []); // 涓嶄緷璧?watchlist锛岄€氳繃 ref 璁块棶
 
-  // ---- 自动刷新（探测完成后启动）----------------------------------
+  // ---- 鑷姩鍒锋柊锛堟帰娴嬪畬鎴愬悗鍚姩锛?---------------------------------
 
   useEffect(() => {
     if (!detectDone) return;
 
-    // 立即拉一次
+    // 绔嬪嵆鎷変竴娆?
     fetchQuotes();
 
-    // 轮询
+    // 杞
     const id = setInterval(fetchQuotes, REFRESH_INTERVAL_MS);
     intervalRef.current = id;
 
     return () => clearInterval(id);
   }, [detectDone, fetchQuotes]);
 
-  // 自选股变化时立即拉取 + 初始化历史
+  // 鑷€夎偂鍙樺寲鏃剁珛鍗虫媺鍙?+ 鍒濆鍖栧巻鍙?
   useEffect(() => {
     if (!detectDone) return;
-    fetchQuotes();
-    // Initialize daily history for symbols that don't have it yet
-    for (const s of watchlist) {
-      initDailyHistory(s.symbol).catch(() => {});
-    }
-  }, [watchlist, detectDone, fetchQuotes]);
 
-  // ---- 手动重试 ----------------------------------------------------
+    // Debounce to prevent rapid API calls when user quickly adds/removes stocks
+    if (fetchDebounceRef.current) {
+      clearTimeout(fetchDebounceRef.current);
+    }
+
+    fetchDebounceRef.current = setTimeout(() => {
+      fetchQuotes();
+      for (const s of watchlistRef.current) {
+        initDailyHistory(s.symbol).catch(() => {});
+      }
+    }, 500);
+
+    return () => {
+      if (fetchDebounceRef.current) {
+        clearTimeout(fetchDebounceRef.current);
+      }
+    };
+  }, [watchlist, detectDone]);
+
+  // ---- 鎵嬪姩閲嶈瘯 ----------------------------------------------------
 
   const refetch = useCallback(() => {
     fetchQuotes();
@@ -234,11 +250,11 @@ export function useWatchlist() {
       if (best === "none" as DataSource) {
         const diag = await getDiagnostic();
         const entries = Object.entries(diag);
-        const failed = entries.filter(([, v]) => v.startsWith("失败")).map(([k]) => k);
+        const failed = entries.filter(([, v]) => v.startsWith("澶辫触")).map(([k]) => k);
         setError(
           failed.length === entries.length
-            ? "所有数据源均不可访问，请检查网络/代理设置"
-            : `以下数据源不可用: ${failed.join("、")}`,
+            ? "鎵€鏈夋暟鎹簮鍧囦笉鍙闂紝璇锋鏌ョ綉缁?浠ｇ悊璁剧疆"
+            : `浠ヤ笅鏁版嵁婧愪笉鍙敤: ${failed.join("銆?)}`,
         );
       } else {
         setError(null);
@@ -246,13 +262,13 @@ export function useWatchlist() {
         fetchQuotes();
       }
     } catch (err) {
-      setError(`诊断失败: ${(err as Error)?.message}`);
+      setError(`璇婃柇澶辫触: ${(err as Error)?.message}`);
     } finally {
       setDetecting(false);
     }
   }, [fetchQuotes]);
 
-  // ---- 自选股操作 --------------------------------------------------
+  // ---- 鑷€夎偂鎿嶄綔 --------------------------------------------------
 
   const addStock = useCallback((stock: StockInfo) => {
     setWatchlist((prev) => {
@@ -314,7 +330,7 @@ export function useWatchlist() {
     setPinnedSymbols([]);
   }, []);
 
-  // ---- 合并元数据（名称/市场）+ 行情数据 --------------------------
+  // ---- 鍚堝苟鍏冩暟鎹紙鍚嶇О/甯傚満锛? 琛屾儏鏁版嵁 --------------------------
 
   const quotes: StockQuote[] = watchlist
     .map((stock) => {
@@ -348,3 +364,5 @@ export function useWatchlist() {
     runDiagnostic,
   };
 }
+
+

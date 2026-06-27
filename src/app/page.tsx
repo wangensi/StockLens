@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useCallback, useMemo, useEffect, Suspense } from "react";
 import { Header } from "@/components/layout/Header";
@@ -12,14 +12,16 @@ import { AlertRuleDialog } from "@/components/alerts/AlertRuleDialog";
 import { AlertList } from "@/components/alerts/AlertList";
 import { MiniWindow } from "@/components/layout/MiniWindow";
 import { useWatchlist } from "@/lib/hooks/useWatchlist";
-import { useAlerts } from "@/lib/hooks/useAlerts";
+import { useAlerts, type OnAlertTriggered } from "@/lib/hooks/useAlerts";
 import type { StockInfo } from "@/types/stock";
 import { getSourceErrors } from "@/lib/api";
+import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
+import { useBrowserNotifications } from "@/lib/hooks/useBrowserNotifications";
 
 const SOURCE_LABELS: Record<string, string> = {
-  tencent: "腾讯",
-  sina: "新浪",
-  eastmoney: "东方财富",
+  tencent: "\u817e\u8baf",
+  sina: "\u65b0\u6d6a",
+  eastmoney: "\u4e1c\u65b9\u8d22\u5bcc",
   yahoo: "Yahoo",
 };
 
@@ -83,6 +85,49 @@ export default function DashboardPage() {
   const { rules, activeAlert, addRule, removeRule, toggleRule, resetRule, dismissAlert, getAlertLabel } =
     useAlerts(quotes);
 
+  // Browser notifications for stock alerts
+  const { isSupported: notificationsSupported, permission: notificationsPermission, requestNotificationPermission } = useBrowserNotifications();
+
+  // Send desktop notification when alert fires (works even if tab not focused)
+  useEffect(() => {
+    if (!activeAlert || !notificationsSupported) return;
+    
+    // Build notification message from rule details  
+    const stockInfo = watchlist.find((s) => s.symbol === activeAlert.symbol);
+    const quote = quotes.find((q) => q.symbol === activeAlert.symbol);
+    const priceStr = quote ? `${quote.price.toFixed(2)}` : "unknown";
+    
+    let msg = "";
+    switch (activeAlert.type) {
+      case "price_above":
+        msg = `Current ${priceStr} > Threshold ${activeAlert.threshold}`; break;
+      case "price_below":
+        msg = `Current ${priceStr} < Threshold ${activeAlert.threshold}`; break;
+      case "change_up":
+        msg = `Gained ${activeAlert.threshold}% - Current ${priceStr}`; break;
+      case "change_down":  
+        msg = `Lost ${activeAlert.threshold}% - Current ${priceStr}`; break;
+    }
+
+    if (notificationsPermission === "default") {
+      requestNotificationPermission().then((granted) => {
+        if (granted && notificationsSupported) {
+          new Notification(`${stockInfo?.name || activeAlert.name} Alert`, {
+            body: msg,
+            icon: "/favicon.svg",
+            tag: activeAlert.id,
+          });
+        }
+      });
+    } else if (notificationsPermission === "granted") {
+      new Notification(`${stockInfo?.name || activeAlert.name} Alert`, {
+        body: msg,
+        icon: "/favicon.svg",  
+        tag: activeAlert.id,
+      });
+    }
+  }, [activeAlert, notificationsSupported, notificationsPermission, requestNotificationPermission]);
+
   // UI state
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [watchlistPanelOpen, setWatchlistPanelOpen] = useState(false);
@@ -132,7 +177,7 @@ export default function DashboardPage() {
     [watchlist, quotes],
   );
 
-  // ---- 数据源状态栏 -----------------------------------------------
+  // ---- Data source status bar -----------------------------------------------
 
   const showStatusBar = detecting || !!error;
 
@@ -151,7 +196,6 @@ export default function DashboardPage() {
         }`}
       >
         <div className="flex items-start gap-3 px-4 py-3">
-          {/* Spinner or warning icon */}
           {detecting ? (
             <div className="w-4 h-4 mt-0.5 flex-shrink-0 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
           ) : (
@@ -164,10 +208,9 @@ export default function DashboardPage() {
 
           <div className="flex-1 min-w-0">
             <div className="font-medium">
-              {detecting ? "正在探测数据源..." : "数据源连接失败"}
+              {detecting ? "Detecting data sources..." : "Data source connection failed"}
             </div>
 
-            {/* 源状态列表 */}
             {!detecting && (
               <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1.5">
                 {allSources.map((src) => {
@@ -188,32 +231,19 @@ export default function DashboardPage() {
               </div>
             )}
 
-            {/* 具体错误 */}
             {error && !detecting && (
               <div className="mt-1 text-xs opacity-80">{error}</div>
             )}
 
-            {/* 诊断附加信息 */}
             {diagMessage && !detecting && (
-              <div className="mt-1 text-xs opacity-60">详情: {diagMessage}</div>
+              <div className="mt-1 text-xs opacity-60">Details: {diagMessage}</div>
             )}
           </div>
 
-          {/* 操作按钮 */}
           {!detecting && (
             <div className="flex items-center gap-2 flex-shrink-0">
-              <button
-                onClick={refetch}
-                className="px-2.5 py-1 rounded text-xs font-medium bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-              >
-                重试
-              </button>
-              <button
-                onClick={runDiagnostic}
-                className="px-2.5 py-1 rounded text-xs font-medium bg-amber-500 hover:bg-amber-600 text-white transition-colors"
-              >
-                重新探测
-              </button>
+              <button onClick={refetch} className="px-2.5 py-1 rounded text-xs font-medium bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">Retry</button>
+              <button onClick={runDiagnostic} className="px-2.5 py-1 rounded text-xs font-medium bg-amber-500 hover:bg-amber-600 text-white transition-colors">Re-detect</button>
             </div>
           )}
         </div>
@@ -228,7 +258,6 @@ export default function DashboardPage() {
         onToggleFullscreen={toggleFullscreen}
         isFullscreen={isFullscreen}
         onToggleTheme={() => setIsDark(!isDark)}
-        isDark={isDark}
         alertCount={rules.length}
         hasTriggeredAlerts={hasTriggeredAlerts}
         onShowAlertList={() => setAlertListOpen(true)}
@@ -239,130 +268,69 @@ export default function DashboardPage() {
         watchlistCount={watchlist.length}
       />
 
-      {/* 大盘指数栏 */}
       <div className="border-b border-gray-200/60 dark:border-gray-800/60 bg-white/50 dark:bg-gray-950/50">
         <div className="max-w-[1920px] mx-auto px-4">
-          <Suspense
-            fallback={
-              <div className="flex gap-2 py-2">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <div key={i} className="h-8 w-36 rounded-lg bg-gray-100 dark:bg-gray-800 animate-pulse" />
-                ))}
-              </div>
-            }
-          >
-            <IndexBar />
-          </Suspense>
+          <ErrorBoundary name="IndexBar">
+            <Suspense fallback={<div className="flex gap-2 py-2">{Array.from({ length: 6 }).map((_, i) => (<div key={i} className="h-8 w-36 rounded-lg bg-gray-100 dark:bg-gray-800 animate-pulse" />))}</div>}>
+              <IndexBar />
+            </Suspense>
+          </ErrorBoundary>
         </div>
       </div>
 
-      {/* 主内容区 — Snap Layouts 分屏 */}
       <main className="max-w-[1920px] mx-auto px-4 py-4 flex flex-col flex-1 min-h-0" style={{ height: "calc(100vh - 120px)" }}>
         {renderStatusBar()}
 
-        {/* 刷新状态指示器 */}
         {!detecting && !error && activeSources.length > 0 && (
           <div className="flex items-center justify-end gap-2 mb-3">
             <div className="flex items-center gap-1.5 text-[10px] text-gray-400 dark:text-gray-500">
               <div className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
-              <span>实时刷新中</span>
-              <span className="opacity-60">·</span>
-              <span>每3秒更新行情</span>
-              <span className="opacity-60">·</span>
-              <span>图表30~120秒</span>
-              <span className="opacity-60">·</span>
+              <span>Live refresh</span>
+              <span className="opacity-60">.</span>
+              <span>Every 3s updates</span>
+              <span className="opacity-60">.</span>
+              <span>Charts 30~120s</span>
+              <span className="opacity-60">.</span>
               <span>{activeSources.map((s) => SOURCE_LABELS[s] ?? s).join("+")}</span>
             </div>
           </div>
         )}
 
-        <SnapLayout
-          sidebar={
-            <WatchlistSidebar
-              watchlist={watchlist}
-              quotes={quotes}
-              pinnedSymbols={pinnedSymbols}
-              onTogglePin={togglePin}
-              onRemove={removeStock}
-            />
-          }
-          detail={
-            <DetailArea
-              pinnedQuotes={pinnedQuotes}
-              alertTriggeredSymbols={alertTriggeredSymbols}
-              alertEnabledSymbols={alertEnabledSymbols}
-              onRemove={removeStock}
-              onRename={renameStock}
-              onSetAlert={openAlertDialog}
-              onUnpin={togglePin}
-            />
-          }
-        />
+        <ErrorBoundary name="MainPanel">
+          <SnapLayout
+            sidebar={<WatchlistSidebar watchlist={watchlist} quotes={quotes} pinnedSymbols={pinnedSymbols} onTogglePin={togglePin} onRemove={removeStock} />}
+            detail={<DetailArea pinnedQuotes={pinnedQuotes} alertTriggeredSymbols={alertTriggeredSymbols} alertEnabledSymbols={alertEnabledSymbols} onRemove={removeStock} onRename={renameStock} onSetAlert={openAlertDialog} onUnpin={togglePin} />}
+          />
+        </ErrorBoundary>
       </main>
 
-      {/* 报警通知 toast */}
       {activeAlert && (
-        <div
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-red-50 dark:bg-red-950 border-2 border-red-500 rounded-xl px-5 py-3 shadow-2xl animate-in slide-in-from-top-2 cursor-pointer"
-          onClick={dismissAlert}
-        >
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-red-50 dark:bg-red-950 border-2 border-red-500 rounded-xl px-5 py-3 shadow-2xl animate-in slide-in-from-top-2 cursor-pointer" onClick={dismissAlert}>
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-red-500 flex items-center justify-center animate-pulse">
-              <span className="text-white text-sm font-bold">!</span>
-            </div>
+            <div className="w-8 h-8 rounded-full bg-red-500 flex items-center justify-center animate-pulse"><span className="text-white text-sm font-bold">!</span></div>
             <div>
-              <div className="text-sm font-bold text-red-700 dark:text-red-400">
-                {activeAlert.name} 触发报警
-              </div>
-              <div className="text-xs text-red-500/80 mt-0.5">
-                {getAlertLabel(activeAlert.type, activeAlert.threshold)}
-              </div>
+              <div className="text-sm font-bold text-red-700 dark:text-red-400">{activeAlert.name} Alert Triggered</div>
+              <div className="text-xs text-red-500/80 mt-0.5">{getAlertLabel(activeAlert.type, activeAlert.threshold)}</div>
             </div>
           </div>
         </div>
       )}
 
-      {/* 弹窗和面板 */}
-      <AddStockDialog
-        open={addDialogOpen}
-        onClose={() => setAddDialogOpen(false)}
-        onAdd={addStock}
-        existingSymbols={existingSymbols}
-      />
-
-      <WatchlistPanel
-        open={watchlistPanelOpen}
-        onClose={() => setWatchlistPanelOpen(false)}
-        watchlist={watchlist}
-        onRemove={removeStock}
-        onReorder={reorderStocks}
-      />
+      <AddStockDialog open={addDialogOpen} onClose={() => setAddDialogOpen(false)} onAdd={addStock} existingSymbols={existingSymbols} />
+      <WatchlistPanel open={watchlistPanelOpen} onClose={() => setWatchlistPanelOpen(false)} watchlist={watchlist} onRemove={removeStock} onReorder={reorderStocks} />
 
       {alertDialogStock && (
-        <AlertRuleDialog
-          open={!!alertDialogStock}
-          onClose={() => setAlertDialogStock(null)}
-          stock={alertDialogStock.stock}
-          currentPrice={alertDialogStock.price}
-          onAdd={addRule}
-        />
+        <AlertRuleDialog open={!!alertDialogStock} onClose={() => setAlertDialogStock(null)} stock={alertDialogStock.stock} currentPrice={alertDialogStock.price} onAdd={addRule} />
       )}
 
-      <AlertList
-        open={alertListOpen}
-        onClose={() => setAlertListOpen(false)}
-        rules={rules}
-        onRemove={removeRule}
-        onToggle={toggleRule}
-        onReset={resetRule}
-        getAlertLabel={getAlertLabel}
-      />
+      <AlertList open={alertListOpen} onClose={() => setAlertListOpen(false)} rules={rules} onRemove={removeRule} onToggle={toggleRule} onReset={resetRule} getAlertLabel={getAlertLabel} />
 
-      <MiniWindow
-        active={miniWindowActive}
-        quotes={quotes}
-        onClose={() => setMiniWindowActive(false)}
-      />
+      <MiniWindow active={miniWindowActive} quotes={quotes} onClose={() => setMiniWindowActive(false)} />
     </div>
   );
 }
+
+
+
+
+

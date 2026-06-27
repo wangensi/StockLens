@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { fetchMinuteData, fetch5DayData, fetchDailyKData } from "@/lib/api/chart";
@@ -41,8 +41,8 @@ function fmtPct(v: number): string {
 }
 
 function fmtVol(n: number): string {
-  if (n >= 1e8) return `${(n / 1e8).toFixed(1)}亿`;
-  if (n >= 1e4) return `${(n / 1e4).toFixed(0)}万`;
+  if (n >= 1e8) return `${(n / 1e8).toFixed(1)}浜縛;
+  if (n >= 1e4) return `${(n / 1e4).toFixed(0)}涓嘸;
   return String(Math.round(n));
 }
 
@@ -124,11 +124,39 @@ export function TimeSeriesChart({
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 400, h: 200 });
 
+// ---- Zoom/Pan state for daily K-line chart ---------------------------
+const [zoom, setZoom] = useState(1)
+const [panX, setPanX] = useState(0)
+const [isDragging, setIsDragging] = useState(false)
+const [dragStartX, setDragStartX] = useState(0)
+const [dragStartPanX, setDragStartPanX] = useState(0)
   // Track previous symbol to know when data needs refetch
+const handleWheel = useCallback((e: React.WheelEvent) => {
+  if (tab !== "daily") return;
+  e.preventDefault();
+  const delta = e.deltaY > 0 ? -0.1 : 0.1;
+  setZoom(prev => Math.max(0.5, Math.min(5, prev + delta)));
+}, [tab]);
+const handleMouseDown = useCallback((e: React.MouseEvent) => {
+  if (tab !== "daily") return;
+  e.preventDefault();
+  setIsDragging(true);
+  setDragStartX(e.clientX);
+  setDragStartPanX(panX);
+}, [tab, panX]);
+const handleMouseMove = useCallback((e: React.MouseEvent) => {
+  if (!isDragging || tab !== "daily") return;
+  e.preventDefault();
+  const dx = e.clientX - dragStartX;
+  setPanX(dragStartPanX + dx);
+}, [isDragging, tab, dragStartX, dragStartPanX]);
+const handleMouseUp = useCallback(() => {
+  setIsDragging(false);
+}, []);
   const symbolRef = useRef(symbol);
   useEffect(() => {
     if (symbolRef.current !== symbol) {
-      // Symbol changed — reset all data
+      // Symbol changed 鈥?reset all data
       symbolRef.current = symbol;
       setMinuteData(null);
       setDay5Data(null);
@@ -225,9 +253,9 @@ export function TimeSeriesChart({
   const mainH = tab === "5day" ? chartH : chartH - volH;
   // 5-day chart needs extra bottom padding for date labels (otherwise clipped outside viewBox)
   const padBottom = tab === "5day" ? 20 : PAD.bottom;
-  const cx = PAD.left;
+const cx = PAD.left + (tab === "daily" ? panX : 0)
   const cy = PAD.top;
-  const cw = chartW - PAD.left - PAD.right;
+const cw = (chartW - PAD.left - PAD.right) / Math.max(1, zoom)
   const ch = mainH - PAD.top - padBottom;
 
   // ---- Empty / Loading state ----------------------------------------
@@ -238,7 +266,7 @@ export function TimeSeriesChart({
         <div className="flex flex-col items-center gap-2">
           <div className="w-5 h-5 border-2 border-gray-300 border-t-primary rounded-full animate-spin" />
           <span className="text-xs text-gray-400">
-            {tab === "minute" ? "加载分时数据…" : tab === "5day" ? "加载5日数据…" : "加载日K数据…"}
+            {tab === "minute" ? "鍔犺浇鍒嗘椂鏁版嵁鈥? : tab === "5day" ? "鍔犺浇5鏃ユ暟鎹€? : "鍔犺浇鏃鏁版嵁鈥?}
           </span>
         </div>
       </div>
@@ -247,19 +275,19 @@ export function TimeSeriesChart({
 
   if (!active || (tab === "minute" && (!active || active.length < 2))) {
     // Determine the reason for no minute data
-    let emptyMsg = "暂无数据";
+    let emptyMsg = "鏆傛棤鏁版嵁";
     if (tab === "minute") {
       if (market === "US") {
-        emptyMsg = "美股未开盘 · 北京时间 21:30 开市";
+        emptyMsg = "缇庤偂鏈紑鐩?路 鍖椾含鏃堕棿 21:30 寮€甯?;
       } else if (market === "HK") {
-        emptyMsg = "港股已收盘 · 09:30-16:00";
+        emptyMsg = "娓偂宸叉敹鐩?路 09:30-16:00";
       } else {
-        emptyMsg = "暂无分时数据";
+        emptyMsg = "鏆傛棤鍒嗘椂鏁版嵁";
       }
     } else if (tab === "5day") {
-      emptyMsg = "暂无五日数据";
+      emptyMsg = "鏆傛棤浜旀棩鏁版嵁";
     } else if (tab === "daily") {
-      emptyMsg = "暂无日K数据";
+      emptyMsg = "鏆傛棤鏃鏁版嵁";
     }
 
     return (
@@ -268,7 +296,7 @@ export function TimeSeriesChart({
         <div className="flex-1 flex flex-col items-center justify-center gap-1">
           <span className="text-xs text-gray-400">{emptyMsg}</span>
           {tab === "daily" && (
-            <span className="text-[10px] text-gray-300 dark:text-gray-600">切换至"五日"查看近期走势</span>
+            <span className="text-[10px] text-gray-300 dark:text-gray-600">鍒囨崲鑷?浜旀棩"鏌ョ湅杩戞湡璧板娍</span>
           )}
         </div>
       </div>
@@ -277,13 +305,14 @@ export function TimeSeriesChart({
 
   // The chart is rendered dynamically based on tab
   return (
-    <div ref={containerRef} className="w-full h-full flex flex-col bg-white dark:bg-gray-900 rounded-lg overflow-hidden">
-      {/* SVG chart area */}
+    <div ref={containerRef} className="w-full h-full flex flex-col bg-white dark:bg-gray-900 rounded-lg overflow-hidden" onMouseMove={handleMouseMove} onMouseUp={() => setIsDragging(false)} onMouseLeave={() => setIsDragging(false)}>
       <svg
         width={chartW}
         height={tab === "5day" ? chartH : chartH}
-        viewBox={`0 0 ${chartW} ${chartH}`}
+        viewBox={`0 0 ${chartW} ${chartH}`
         className="flex-1"
+        onWheel={handleWheel}
+        onMouseDown={handleMouseDown}
       >
         {tab === "minute" && active && (
           <MinuteChart
@@ -324,9 +353,9 @@ export function TimeSeriesChart({
 
 function ChartTabBar({ tab, onTabChange }: { tab: ChartTab; onTabChange: (t: ChartTab) => void }) {
   const tabs: { key: ChartTab; label: string }[] = [
-    { key: "minute", label: "分时" },
-    { key: "5day", label: "五日" },
-    { key: "daily", label: "日K" },
+    { key: "minute", label: "鍒嗘椂" },
+    { key: "5day", label: "浜旀棩" },
+    { key: "daily", label: "鏃" },
   ];
 
   return (
@@ -348,7 +377,7 @@ function ChartTabBar({ tab, onTabChange }: { tab: ChartTab; onTabChange: (t: Cha
   );
 }
 
-// ---- 分时图 ----------------------------------------------------------
+// ---- 鍒嗘椂鍥?----------------------------------------------------------
 
 function MinuteChart({
   bars, prevClose, lastPrice, lastChange,
@@ -392,7 +421,7 @@ function MinuteChart({
   ].filter((l) => l.i >= 0 && l.i < bars.length);
 
   // Price scale labels (5 levels), positioned using same scaleY as the line
-  // Previous bug: labels used linear frac (0→1) which doesn't match scaleY's ±4% range
+  // Previous bug: labels used linear frac (0鈫?) which doesn't match scaleY's 卤4% range
   const pctLabels = [];
   for (let i = 0; i <= 4; i++) {
     const pct = -2 + i; // -2%, -1%, 0%, +1%, +2%
@@ -531,7 +560,7 @@ function MinuteChart({
   );
 }
 
-// ---- 5日折线图 -------------------------------------------------------
+// ---- 5鏃ユ姌绾垮浘 -------------------------------------------------------
 
 function LineChart5Day({
   bars, prevClose, cx, cy, cw, ch, w,
@@ -565,7 +594,7 @@ function LineChart5Day({
     pctLabels.push({ y: scaleY(priceVal), price: priceVal, pct });
   }
 
-  // Date axis — store index directly to avoid indexOf reference mismatch
+  // Date axis 鈥?store index directly to avoid indexOf reference mismatch
   const dateLabels: { idx: number; label: string }[] = (() => {
     const raw: { idx: number; label: string }[] = [];
     if (bars.length > 0) {
@@ -579,7 +608,7 @@ function LineChart5Day({
         raw.push({ idx: last, label: bars[last].date.slice(5) });
       }
     }
-    // Deduplicate by label (filter returns new array — assign!)
+    // Deduplicate by label (filter returns new array 鈥?assign!)
     const seen = new Set<string>();
     return raw.filter((l) => {
       if (seen.has(l.label)) return false;
@@ -642,7 +671,7 @@ function LineChart5Day({
         </g>
       ))}
 
-      {/* Date axis — uses direct idx from dateLabels */}
+      {/* Date axis 鈥?uses direct idx from dateLabels */}
       {dateLabels.map((l) => (
         <text
           key={l.idx}
@@ -660,7 +689,7 @@ function LineChart5Day({
   );
 }
 
-// ---- 日K 蜡烛图 -----------------------------------------------------
+// ---- 鏃 铚＄儧鍥?-----------------------------------------------------
 
 function DailyKChart({
   bars, cx, cy, cw, ch, volY, volH, w,
@@ -822,3 +851,4 @@ function findClosestIndex(bars: MinuteBar[], targetTime: number): number {
   }
   return closest;
 }
+

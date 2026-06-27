@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { AlertRule, AlertType, StockQuote } from "@/types/stock";
@@ -8,7 +8,13 @@ import { playAlertSound } from "@/lib/sound";
 const ALERTS_KEY = "stock-monitor-alerts";
 const TRIGGERED_KEY = "stock-monitor-triggered";
 
-export function useAlerts(quotes: StockQuote[]) {
+/** Callback type for alert triggers */
+export type OnAlertTriggered = (rule: AlertRule) => void;
+
+export function useAlerts(
+  quotes: StockQuote[],
+  onAlertTriggered?: OnAlertTriggered,
+) {
   const [rules, setRules] = useState<AlertRule[]>(() =>
     getStorageItem<AlertRule[]>(ALERTS_KEY, [])
   );
@@ -39,19 +45,24 @@ export function useAlerts(quotes: StockQuote[]) {
       if (!quote) continue;
 
       let shouldTrigger = false;
+      let alertBody = "";
 
       switch (rule.type) {
         case "price_above":
           shouldTrigger = quote.price >= rule.threshold;
+          alertBody = 现价 {quote.price.toFixed(2)} > 阈值 {rule.threshold};
           break;
         case "price_below":
           shouldTrigger = quote.price <= rule.threshold;
+          alertBody = 现价 \{quote.price.toFixed(2)} < 阈值 \{rule.threshold};
           break;
         case "change_up":
           shouldTrigger = quote.changePercent >= rule.threshold;
+          alertBody = ${rule.name} 涨幅 % > %;
           break;
         case "change_down":
           shouldTrigger = quote.changePercent <= -rule.threshold;
+          alertBody = ${rule.name} 跌幅 % > %;
           break;
       }
 
@@ -65,9 +76,16 @@ export function useAlerts(quotes: StockQuote[]) {
           )
         );
 
-        // Show alert
+        // Show in-app alert
         setActiveAlert(rule);
+
+        // Play sound
         playAlertSound();
+
+        // Call external notification callback (e.g. browser notifications)
+        if (onAlertTriggered) {
+          onAlertTriggered(rule);
+        }
 
         // Auto-dismiss after 8 seconds
         if (alertTimeoutRef.current) clearTimeout(alertTimeoutRef.current);
@@ -76,7 +94,7 @@ export function useAlerts(quotes: StockQuote[]) {
         }, 8000);
       }
     }
-  }, [quotes, rules]);
+  }, [quotes, rules, onAlertTriggered]);
 
   const addRule = useCallback(
     (rule: Omit<AlertRule, "id" | "triggered">) => {
@@ -87,7 +105,7 @@ export function useAlerts(quotes: StockQuote[]) {
       };
       setRules((prev) => [...prev, newRule]);
     },
-    []
+    [],
   );
 
   const removeRule = useCallback((id: string) => {
@@ -128,13 +146,13 @@ export function useAlerts(quotes: StockQuote[]) {
   const getAlertLabel = (type: AlertType, threshold: number): string => {
     switch (type) {
       case "price_above":
-        return `价格 > ${threshold}`;
+        return \价格 > \\;
       case "price_below":
-        return `价格 < ${threshold}`;
+        return \价格 < \\;
       case "change_up":
-        return `涨幅 > ${threshold}%`;
+        return \涨幅 > \%\;
       case "change_down":
-        return `跌幅 > ${threshold}%`;
+        return \跌幅 > \%\;
     }
   };
 
